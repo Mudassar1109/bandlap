@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import online.bandlap.app.audio.AudioEngine
 import java.util.concurrent.Executors
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +77,14 @@ private fun BandlapHome() {
     val playing = remember { mutableStateOf(false) }
     val status = remember { mutableStateOf("Ready to record") }
     val savedTake = remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(playing.value) {
+        if (playing.value) {
+            while (engine.isPlaying()) delay(100)
+            playing.value = false
+            if (status.value == "Playing last take") status.value = "Playback finished"
+        }
+    }
 
     DisposableEffect(engine, worker) {
         onDispose {
@@ -187,17 +197,15 @@ private fun BandlapHome() {
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !recording.value && !playing.value && savedTake.value != null,
                             onClick = {
-                                playing.value = true
-                                status.value = "Playing last take"
+                                status.value = "Starting playback…"
                                 worker.execute {
                                     val started = engine.startPlayback()
                                     if (!started) {
                                         playing.value = false
                                         status.value = "No playable recording found"
                                     } else {
-                                        while (engine.isPlaying()) Thread.sleep(100)
-                                        playing.value = false
-                                        status.value = "Playback finished"
+                                        playing.value = true
+                                        status.value = "Playing last take"
                                     }
                                 }
                             }
