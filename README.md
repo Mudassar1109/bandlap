@@ -44,7 +44,14 @@ The audio engine must keep real-time processing off the UI thread, avoid allocat
 
 ## Current status
 
-Initial repository setup. No audio recording or DSP feature is claimed complete yet.
+- Android Compose application shell committed.
+- First local voice recorder implemented with Android AudioRecord.
+- Mono 44.1 kHz PCM16 takes are saved as WAV files in app-private storage.
+- Last recorded WAV can be played through Android AudioTrack.
+- Runtime microphone permission flow is included.
+- GitHub Actions debug-build workflow added; a successful CI build has not yet been observed.
+
+Not implemented yet: live input monitoring, waveform display, multitrack sessions, effects, pitch correction, editing, mastering, MP3/MP4 export, and cloud sync. These must not be represented as complete.
 
 ## Security
 
