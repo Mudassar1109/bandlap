@@ -42,7 +42,7 @@ class StudioProjectTest {
         val track = project.tracks.single()
         val muted = project.setTrackMuted(track.id, true).setTrackVolume(track.id, 0.5f)
         assertTrue(muted.tracks.single().muted)
-        assertEquals(0.5f, muted.tracks.single().volume)
+        assertEquals(0.5f, muted.tracks.single().volume, 0.001f)
         assertFalse(project.tracks.single().muted)
     }
 }
