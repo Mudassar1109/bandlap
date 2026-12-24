@@ -1,8 +1,12 @@
 package online.bandlap.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,16 +21,24 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import online.bandlap.app.audio.AudioEngine
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +68,40 @@ private fun BandlapTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun BandlapHome() {
+    val context = LocalContext.current
+    val engine = remember { AudioEngine(context.applicationContext) }
+    val worker = remember { Executors.newSingleThreadExecutor() }
+    val recording = remember { mutableStateOf(false) }
+    val playing = remember { mutableStateOf(false) }
+    val status = remember { mutableStateOf("Ready to record") }
+    val savedTake = remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(engine, worker) {
+        onDispose {
+            worker.execute { engine.release() }
+            worker.shutdown()
+        }
+    }
+
+    val microphonePermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            worker.execute {
+                runCatching { engine.startRecording() }
+                    .onSuccess { file ->
+                        savedTake.value = file.name
+                        recording.value = true
+                        playing.value = false
+                        status.value = "Recording in progress"
+                    }
+                    .onFailure { error -> status.value = error.message ?: "Could not start recording" }
+            }
+        } else {
+            status.value = "Microphone permission is required to record audio."
+        }
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -74,8 +120,7 @@ private fun BandlapHome() {
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Make something
-sound different.",
+                    text = "Make something\nsound different.",
                     fontSize = 32.sp,
                     lineHeight = 38.sp,
                     fontWeight = FontWeight.Bold
@@ -97,18 +142,81 @@ sound different.",
                         modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("NEW PROJECT", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("Start with a blank session", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Recording and multitrack editing are coming in the next development phase.", color = Color(0xFFB5B8AE), fontSize = 14.sp)
-                        Button(onClick = { /* Session creation is implemented in a later phase. */ }) {
-                            Text("Create project")
+                        Text("VOICE RECORDER", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Capture your first take", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                        Text(status.value, color = Color(0xFFB5B8AE), fontSize = 14.sp)
+                        if (savedTake.value != null) {
+                            Text("Last take: ${savedTake.value}", color = Color(0xFFB5B8AE), fontSize = 12.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                enabled = !recording.value && !playing.value,
+                                onClick = {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context, Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        worker.execute {
+                                            runCatching { engine.startRecording() }
+                                                .onSuccess { file ->
+                                                    savedTake.value = file.name
+                                                    recording.value = true
+                                                    status.value = "Recording in progress"
+                                                }
+                                                .onFailure { error -> status.value = error.message ?: "Could not start recording" }
+                                        }
+                                    } else {
+                                        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            ) { Text("Record") }
+                            OutlinedButton(
+                                enabled = recording.value,
+                                onClick = {
+                                    recording.value = false
+                                    status.value = "Saving WAV take…"
+                                    worker.execute {
+                                        val file = engine.stopRecording()
+                                        savedTake.value = file?.name
+                                        status.value = if (file != null) "WAV take saved locally" else "Recording stopped"
+                                    }
+                                }
+                            ) { Text("Stop") }
+                        }
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !recording.value && !playing.value && savedTake.value != null,
+                            onClick = {
+                                playing.value = true
+                                status.value = "Playing last take"
+                                worker.execute {
+                                    val started = engine.startPlayback()
+                                    if (!started) {
+                                        playing.value = false
+                                        status.value = "No playable recording found"
+                                    } else {
+                                        while (engine.isPlaying()) Thread.sleep(100)
+                                        playing.value = false
+                                        status.value = "Playback finished"
+                                    }
+                                }
+                            }
+                        ) { Text("Play last take") }
+                        if (playing.value) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    worker.execute { engine.stopPlayback() }
+                                    playing.value = false
+                                    status.value = "Playback stopped"
+                                }
+                            ) { Text("Stop playback") }
                         }
                     }
                 }
             }
             item {
                 Text("STUDIO", fontSize = 12.sp, color = Color(0xFF9DA294), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                StudioFeature("Voice recording", "Microphone capture, monitoring and vocal takes")
                 StudioFeature("Multitrack editing", "Arrange voice, music, instruments and effects")
                 StudioFeature("Effects & mastering", "Shape, mix and prepare your final audio")
                 StudioFeature("Export", "MP3 · WAV · audio-only MP4")
