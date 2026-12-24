@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import online.bandlap.app.audio.AudioEngine
+import online.bandlap.app.audio.WaveformAnalyzer
 import java.util.concurrent.Executors
 import kotlinx.coroutines.delay
 
@@ -77,6 +78,7 @@ private fun BandlapHome() {
     val playing = remember { mutableStateOf(false) }
     val status = remember { mutableStateOf("Ready to record") }
     val savedTake = remember { mutableStateOf<String?>(null) }
+    val waveform = remember { mutableStateOf<List<Float>>(emptyList()) }
 
     LaunchedEffect(playing.value) {
         if (playing.value) {
@@ -157,6 +159,8 @@ private fun BandlapHome() {
                         Text(status.value, color = Color(0xFFB5B8AE), fontSize = 14.sp)
                         if (savedTake.value != null) {
                             Text("Last take: ${savedTake.value}", color = Color(0xFFB5B8AE), fontSize = 12.sp)
+                            Text("AUDIO TRACK", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                            WaveformView(peaks = waveform.value)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
@@ -188,6 +192,7 @@ private fun BandlapHome() {
                                     worker.execute {
                                         val file = engine.stopRecording()
                                         savedTake.value = file?.name
+                                        waveform.value = file?.let { WaveformAnalyzer.peaks(it) } ?: emptyList()
                                         status.value = if (file != null) "WAV take saved locally" else "Recording stopped"
                                     }
                                 }
