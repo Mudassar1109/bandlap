@@ -71,14 +71,16 @@ class AudioEngine(context: Context) {
             RandomAccessFile(file, "rw").use { output ->
                 output.seek(HEADER_BYTES.toLong())
                 val samples = ShortArray(maxOf(1024, minBytes / 2))
+                val pcmBytes = ByteArray(samples.size * 2)
                 while (recording.get()) {
                     val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
                     if (count > 0) {
                         for (i in 0 until count) {
                             val sample = samples[i].toInt()
-                            output.write(sample and 0xff)
-                            output.write((sample shr 8) and 0xff)
+                            pcmBytes[i * 2] = (sample and 0xff).toByte()
+                            pcmBytes[i * 2 + 1] = ((sample ushr 8) and 0xff).toByte()
                         }
+                        output.write(pcmBytes, 0, count * 2)
                     } else if (count < 0) {
                         recording.set(false)
                     }
