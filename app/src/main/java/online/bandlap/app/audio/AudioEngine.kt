@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
  * playback leaking from the device speaker into the microphone. Android may still
  * apply vendor audio policy when another app is playing audio.
  */
-class AudioEngine(context: Context) {
+class AudioEngine(private val context: Context) {
     companion object {
         const val SAMPLE_RATE = 44_100
         private const val HEADER_BYTES = 44
