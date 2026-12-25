@@ -141,7 +141,59 @@ class AudioEngine(private val context: Context) {
             audioRecord = null
             recordWorker = null
         }
-        return lastRecording()
+        val completed = lastRecording()
+        if (completed != null) runCatching { normalizeRecordingForPlayback(completed) }
+        return completed
+    }
+
+    /**
+     * Raise quiet takes to a practical peak level after recording has stopped.
+     * This changes the saved PCM WAV; background noise is raised too, so the
+     * bounded gain avoids extreme amplification.
+     */
+    private fun normalizeRecordingForPlayback(file: File) {
+        val dataBytes = (file.length() - HEADER_BYTES).coerceAtLeast(0L)
+        if (dataBytes < 2L) return
+        var peak = 0
+        RandomAccessFile(file, "r").use { input ->
+            input.seek(HEADER_BYTES.toLong())
+            val buffer = ByteArray(16 * 1024)
+            var remaining = dataBytes
+            while (remaining >= 2L) {
+                val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (count < 2) break
+                var index = 0
+                while (index + 1 < count) {
+                    val sample = ((buffer[index + 1].toInt() shl 8) or (buffer[index].toInt() and 0xff)).toShort().toInt()
+                    peak = maxOf(peak, kotlin.math.abs(sample))
+                    index += 2
+                }
+                remaining -= count
+            }
+        }
+        if (peak < 16) return
+        val gain = (26_000f / peak.toFloat()).coerceIn(1f, 8f)
+        if (gain <= 1.01f) return
+        RandomAccessFile(file, "rw").use { output ->
+            output.seek(HEADER_BYTES.toLong())
+            val buffer = ByteArray(16 * 1024)
+            var remaining = dataBytes
+            while (remaining >= 2L) {
+                val count = output.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (count < 2) break
+                var index = 0
+                while (index + 1 < count) {
+                    val sample = ((buffer[index + 1].toInt() shl 8) or (buffer[index].toInt() and 0xff)).toShort().toInt()
+                    val amplified = (sample * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    buffer[index] = (amplified and 0xff).toByte()
+                    buffer[index + 1] = ((amplified shr 8) and 0xff).toByte()
+                    index += 2
+                }
+                output.seek(output.filePointer - count)
+                output.write(buffer, 0, count)
+                remaining -= count
+            }
+        }
     }
 
     @Synchronized
