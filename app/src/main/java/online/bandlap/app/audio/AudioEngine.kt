@@ -175,6 +175,7 @@ class AudioEngine(private val context: Context) {
         }
 
         audioTrack = track
+        track.setVolume(1.0f)
         playing.set(true)
         playbackWorker = thread(name = "Bandlap-Player") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -210,7 +211,7 @@ class AudioEngine(private val context: Context) {
     fun stopPlayback() {
         playing.set(false)
         val track = audioTrack
-        runCatching { track?.pause() }
+        runCatching { if (track?.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop() }
         runCatching { track?.flush() }
         val worker = playbackWorker
         if (worker != null && worker !== Thread.currentThread()) {
