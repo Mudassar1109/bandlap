@@ -36,9 +36,15 @@ class AudioEngine(private val context: Context) {
     @Volatile private var audioTrack: AudioTrack? = null
     @Volatile private var playbackWorker: Thread? = null
     @Volatile private var latestFile: File? = null
+    @Volatile private var playbackBytesWritten: Long = 0L
+    @Volatile private var playbackDataLength: Long = 0L
 
     fun isRecording() = recording.get()
     fun isPlaying() = playing.get()
+
+    fun playbackPositionMs(): Long = playbackBytesWritten * 1000L / (SAMPLE_RATE * 2L)
+
+    fun playbackDurationMs(): Long = playbackDataLength * 1000L / (SAMPLE_RATE * 2L)
 
     fun lastRecording(): File? {
         val current = latestFile?.takeIf { it.exists() && it.length() > HEADER_BYTES }
@@ -184,6 +190,7 @@ class AudioEngine(private val context: Context) {
                     input.seek(HEADER_BYTES.toLong())
                     val buffer = ByteArray(8192)
                     var remaining = dataLength
+                    var totalWritten = 0L
                     track.play()
                     while (playing.get() && remaining > 0) {
                         val count = input.read(buffer, 0, minOf(buffer.size, remaining))
@@ -193,6 +200,8 @@ class AudioEngine(private val context: Context) {
                             val written = track.write(buffer, offset, count - offset, AudioTrack.WRITE_BLOCKING)
                             if (written <= 0) break
                             offset += written
+                            totalWritten += written
+                            playbackBytesWritten = totalWritten
                         }
                         remaining -= count
                     }
