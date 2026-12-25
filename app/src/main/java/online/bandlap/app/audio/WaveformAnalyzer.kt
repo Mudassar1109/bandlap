@@ -39,7 +39,10 @@ object WaveformAnalyzer {
                 result.add((peak / 32768f).coerceIn(0f, 1f))
                 consumed += count
             }
-            return result
+            val maximum = result.maxOrNull() ?: 0f
+            if (maximum <= 0.0005f) return result
+            // Scale the visible waveform to the take's own peak so quiet recordings remain readable.
+            return result.map { (it / maximum).coerceIn(0f, 1f) }
         }
     }
 }
