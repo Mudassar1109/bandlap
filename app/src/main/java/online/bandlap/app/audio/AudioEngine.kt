@@ -6,6 +6,9 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Process
 import java.io.File
 import java.io.RandomAccessFile
@@ -14,7 +17,9 @@ import kotlin.concurrent.thread
 
 /**
  * Local mono PCM16 recorder and WAV player.
- * This is the first functional audio milestone, not the final multitrack engine.
+ * Capture effects are disabled where the device exposes them so the input is not
+ * aggressively altered by voice-call processing. Android may still apply vendor
+ * audio policy when another app is playing audio.
  */
 class AudioEngine(context: Context) {
     companion object {
@@ -34,7 +39,15 @@ class AudioEngine(context: Context) {
 
     fun isRecording() = recording.get()
     fun isPlaying() = playing.get()
-    fun lastRecording(): File? = latestFile?.takeIf { it.exists() && it.length() > HEADER_BYTES }
+
+    fun lastRecording(): File? {
+        val current = latestFile?.takeIf { it.exists() && it.length() > HEADER_BYTES }
+        if (current != null) return current
+        return recordingsDir.listFiles { file -> file.isFile && file.extension.equals("wav", true) }
+            ?.filter { it.length() > HEADER_BYTES }
+            ?.maxByOrNull { it.lastModified() }
+            ?.also { latestFile = it }
+    }
 
     @Synchronized
     fun startRecording(): File {
@@ -46,8 +59,14 @@ class AudioEngine(context: Context) {
         )
         check(minBytes > 0) { "Microphone format is not supported on this device." }
 
+        val source = if (
+            android.media.AudioManager.getProperty(
+                android.media.AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED
+            ) == "true"
+        ) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC
+
         val recorder = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
+            source,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -58,13 +77,23 @@ class AudioEngine(context: Context) {
             "Could not initialize microphone."
         }
 
+        // Disable optional capture processing when exposed by the device.
+        runCatching { AcousticEchoCanceler.create(recorder.audioSessionId)?.enabled = false }
+        runCatching { NoiseSuppressor.create(recorder.audioSessionId)?.enabled = false }
+        runCatching { AutomaticGainControl.create(recorder.audioSessionId)?.enabled = false }
+
         val file = File(recordingsDir, "take-${System.currentTimeMillis()}.wav")
         RandomAccessFile(file, "rw").use { it.setLength(0); it.write(ByteArray(HEADER_BYTES)) }
 
         audioRecord = recorder
         latestFile = file
-        recording.set(true)
         recorder.startRecording()
+        check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+            recorder.release()
+            audioRecord = null
+            "Microphone did not enter recording state."
+        }
+        recording.set(true)
 
         recordWorker = thread(name = "Bandlap-Recorder") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -98,7 +127,7 @@ class AudioEngine(context: Context) {
         if (recording.getAndSet(false)) {
             runCatching { audioRecord?.stop() }
             runCatching { recordWorker?.join(2_000) }
-            audioRecord?.release()
+            runCatching { audioRecord?.release() }
             audioRecord = null
             recordWorker = null
         }
@@ -145,27 +174,30 @@ class AudioEngine(context: Context) {
         playing.set(true)
         playbackWorker = thread(name = "Bandlap-Player") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            RandomAccessFile(file, "r").use { input ->
-                input.seek(HEADER_BYTES.toLong())
-                val buffer = ByteArray(8192)
-                var remaining = dataLength
-                track.play()
-                while (playing.get() && remaining > 0) {
-                    val count = input.read(buffer, 0, minOf(buffer.size, remaining))
-                    if (count <= 0) break
-                    var offset = 0
-                    while (playing.get() && offset < count) {
-                        val written = track.write(buffer, offset, count - offset, AudioTrack.WRITE_BLOCKING)
-                        if (written <= 0) break
-                        offset += written
+            try {
+                RandomAccessFile(file, "r").use { input ->
+                    input.seek(HEADER_BYTES.toLong())
+                    val buffer = ByteArray(8192)
+                    var remaining = dataLength
+                    track.play()
+                    while (playing.get() && remaining > 0) {
+                        val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                        if (count <= 0) break
+                        var offset = 0
+                        while (playing.get() && offset < count) {
+                            val written = track.write(buffer, offset, count - offset, AudioTrack.WRITE_BLOCKING)
+                            if (written <= 0) break
+                            offset += written
+                        }
+                        remaining -= count
                     }
-                    remaining -= count
                 }
+            } finally {
+                playing.set(false)
+                runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop() }
+                runCatching { track.release() }
+                if (audioTrack === track) audioTrack = null
             }
-            playing.set(false)
-            runCatching { track.stop() }
-            track.release()
-            if (audioTrack === track) audioTrack = null
         }
         return true
     }
@@ -173,10 +205,16 @@ class AudioEngine(context: Context) {
     @Synchronized
     fun stopPlayback() {
         playing.set(false)
-        runCatching { audioTrack?.pause() }
-        runCatching { audioTrack?.flush() }
-        runCatching { playbackWorker?.join(1_000) }
-        audioTrack?.let { runCatching { it.release() } }
+        val track = audioTrack
+        runCatching { track?.pause() }
+        runCatching { track?.flush() }
+        val worker = playbackWorker
+        if (worker != null && worker !== Thread.currentThread()) {
+            runCatching { worker.join(1_500) }
+        }
+        // The playback worker owns and releases its AudioTrack. Only release here
+        // if the worker never started.
+        if (worker == null && track != null) runCatching { track.release() }
         audioTrack = null
         playbackWorker = null
     }
