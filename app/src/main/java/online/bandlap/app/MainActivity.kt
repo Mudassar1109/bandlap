@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,6 +86,11 @@ private fun BandlapTheme(content: @Composable () -> Unit) {
 @Composable
 private fun BandlapHome() {
     val context = LocalContext.current
+    val screen = remember { mutableStateOf("home") }
+    if (screen.value == "editor") {
+        BandlapEditor(onBack = { screen.value = "home" })
+        return
+    }
     val engine = remember { AudioEngine(context.applicationContext) }
     val worker = remember { Executors.newSingleThreadExecutor() }
     val recording = remember { mutableStateOf(false) }
@@ -183,7 +189,7 @@ private fun BandlapHome() {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         ToolTile("●", "Record", "Voice & audio", true, Modifier.weight(1f))
-                        ToolTile("≋", "Edit", "Trim & cut", false, Modifier.weight(1f))
+                        ToolTile("≋", "Edit", "Trim & cut", false, Modifier.weight(1f), onClick = { screen.value = "editor" })
                         ToolTile("▱", "Studio", "Multitrack", false, Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -365,11 +371,11 @@ private fun BandlapHome() {
 }
 
 @Composable
-private fun ToolTile(icon: String, title: String, subtitle: String, selected: Boolean, modifier: Modifier = Modifier) {
+private fun ToolTile(icon: String, title: String, subtitle: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
     val background = if (selected) Purple else Color.White
     val foreground = if (selected) Color.White else Ink
     Card(
-        modifier = modifier.height(104.dp),
+        modifier = modifier.height(104.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(17.dp),
         colors = CardDefaults.cardColors(containerColor = background),
         border = if (selected) null else androidx.compose.foundation.BorderStroke(1.dp, Line),
