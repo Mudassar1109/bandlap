@@ -19,7 +19,7 @@ fun WaveformView(peaks: List<Float>, modifier: Modifier = Modifier) {
             val amplitude = (peak.coerceIn(0.04f, 1f) * size.height * 0.46f)
             val x = step * index + step / 2f
             drawLine(
-                color = Color(0xFFB8F36B),
+                color = Color(0xFF7047E8),
                 start = Offset(x, center - amplitude),
                 end = Offset(x, center + amplitude),
                 strokeWidth = maxOf(2f, step * 0.56f)
