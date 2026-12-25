@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, feature/full-studio-build]
+    branches: [main, feature/full-studio-build, feature/audio-editor-complete]
   pull_request:
     branches: [main]
 
