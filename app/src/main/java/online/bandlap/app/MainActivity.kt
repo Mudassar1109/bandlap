@@ -87,6 +87,7 @@ private fun BandlapHome() {
     val worker = remember { Executors.newSingleThreadExecutor() }
     val recording = remember { mutableStateOf(false) }
     val playing = remember { mutableStateOf(false) }
+    val playbackPositionMs = remember { mutableStateOf(0L) }
     val status = remember { mutableStateOf("Ready when you are") }
     val initialTake = remember { engine.lastRecording() }
     val savedTake = remember { mutableStateOf<String?>(initialTake?.name) }
@@ -94,7 +95,11 @@ private fun BandlapHome() {
 
     LaunchedEffect(playing.value) {
         if (playing.value) {
-            while (engine.isPlaying()) delay(100)
+            while (engine.isPlaying()) {
+                playbackPositionMs.value = engine.playbackPositionMs()
+                delay(100)
+            }
+            playbackPositionMs.value = engine.playbackDurationMs()
             playing.value = false
             if (status.value == "Playing your latest take") status.value = "Playback finished"
         }
@@ -193,7 +198,7 @@ private fun BandlapHome() {
                             Text(status.value, color = Muted, fontSize = 11.sp)
                         }
                         Text(if (recording.value) "Recording…" else "Ready to capture audio", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(if (recording.value) "Your take is being recorded" else "00:00:00", color = Muted, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+                        Text(if (recording.value) "Recording…" else if (playing.value) "${formatPlaybackTime(playbackPositionMs.value)} / ${formatPlaybackTime(engine.playbackDurationMs())}" else if (savedTake.value != null) formatPlaybackTime(engine.playbackDurationMs()) else "00:00:00", color = Muted, fontSize = 25.sp, fontWeight = FontWeight.Medium)
                         if (savedTake.value != null) {
                             WaveformView(peaks = waveform.value, modifier = Modifier.height(72.dp))
                             Text(savedTake.value ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
@@ -257,6 +262,7 @@ private fun BandlapHome() {
                             }
                             SmallAction("▶", "Play", enabled = !recording.value && !playing.value && savedTake.value != null, onClick = {
                                 status.value = "Starting playback…"
+                                playbackPositionMs.value = 0L
                                 worker.execute {
                                     val started = engine.startPlayback()
                                     if (!started) {
@@ -411,4 +417,10 @@ private fun BottomItem(icon: String, label: String, selected: Boolean) {
         Text(icon, color = if (selected) Purple else Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(label, color = if (selected) Purple else Muted, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
+}
+
+
+private fun formatPlaybackTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    return "%02d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
 }
