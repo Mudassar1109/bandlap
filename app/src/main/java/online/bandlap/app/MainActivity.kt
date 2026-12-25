@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import online.bandlap.app.audio.AudioEngine
 import online.bandlap.app.audio.WaveformAnalyzer
 import java.util.concurrent.Executors
@@ -104,6 +106,21 @@ private fun BandlapHome() {
             if (status.value == "Playing your latest take") status.value = "Playback finished"
         }
     }
+
+    // Refresh actual WAV samples while recording so the waveform grows live.
+    LaunchedEffect(recording.value) {
+        while (recording.value) {
+            val file = engine.lastRecording()
+            if (file != null) {
+                val latestPeaks = withContext(Dispatchers.IO) {
+                    runCatching { WaveformAnalyzer.peaks(file, bars = 180) }.getOrDefault(emptyList())
+                }
+                waveform.value = latestPeaks
+            }
+            delay(220)
+        }
+    }
+
 
     DisposableEffect(engine, worker) {
         onDispose {
@@ -200,7 +217,15 @@ private fun BandlapHome() {
                         Text(if (recording.value) "Recording…" else "Ready to capture audio", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text(if (recording.value) "Recording…" else if (playing.value) "${formatPlaybackTime(playbackPositionMs.value)} / ${formatPlaybackTime(engine.playbackDurationMs())}" else if (savedTake.value != null) formatPlaybackTime(engine.playbackDurationMs()) else "00:00:00", color = Muted, fontSize = 25.sp, fontWeight = FontWeight.Medium)
                         if (savedTake.value != null) {
-                            WaveformView(peaks = waveform.value, modifier = Modifier.height(72.dp))
+                            WaveformView(
+                                peaks = waveform.value,
+                                progress = if (playing.value) {
+                                    val duration = engine.playbackDurationMs().coerceAtLeast(1L)
+                                    playbackPositionMs.value.toFloat() / duration.toFloat()
+                                } else if (recording.value) 1f else 0f,
+                                isActive = recording.value || playing.value,
+                                modifier = Modifier.height(72.dp)
+                            )
                             Text(savedTake.value ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
                         } else {
                             EmptyWaveform()
