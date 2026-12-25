@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import online.bandlap.app.audio.AudioEngine
 import online.bandlap.app.audio.WavEditor
+import online.bandlap.app.audio.WaveformAnalyzer
 import java.io.File
 
 @Composable
@@ -96,7 +97,7 @@ fun BandlapEditor(onBack: () -> Unit) {
                         drawLine(Color(0xFF7047E8), androidx.compose.ui.geometry.Offset(x, size.height / 2 - h), androidx.compose.ui.geometry.Offset(x, size.height / 2 + h), strokeWidth = maxOf(2f, step * 0.65f))
                     }
                 } else Text("Select a WAV file to see its waveform.", color = Color(0xFF686B7C), fontSize = 12.sp)
-                Text("Duration: " + formatPlaybackTime(duration.value), color = Color(0xFF686B7C), fontSize = 12.sp)
+                Text("Duration: " + editorTime(duration.value), color = Color(0xFF686B7C), fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { importer.launch(arrayOf("audio/wav", "audio/x-wav", "application/octet-stream")) }, modifier = Modifier.weight(1f)) { Text("Import WAV") }
                     Button(onClick = { current.value?.let { exporter.launch(it.name.substringBeforeLast('.') + "-edited.wav") } }, enabled = current.value != null, modifier = Modifier.weight(1f)) { Text("Export WAV") }
@@ -193,4 +194,9 @@ fun BandlapEditor(onBack: () -> Unit) {
         }
         Text(message.value, color = Color(0xFF686B7C), fontSize = 12.sp)
     }
+}
+
+private fun editorTime(milliseconds: Long): String {
+    val seconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    return "%02d:%02d".format(seconds / 60L, seconds % 60L)
 }
