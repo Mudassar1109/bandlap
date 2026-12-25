@@ -17,9 +17,9 @@ import kotlin.concurrent.thread
 
 /**
  * Local mono PCM16 recorder and WAV player.
- * Capture effects are disabled where the device exposes them so the input is not
- * aggressively altered by voice-call processing. Android may still apply vendor
- * audio policy when another app is playing audio.
+ * Echo cancellation and noise suppression are enabled when available to reduce
+ * playback leaking from the device speaker into the microphone. Android may still
+ * apply vendor audio policy when another app is playing audio.
  */
 class AudioEngine(context: Context) {
     companion object {
@@ -77,9 +77,9 @@ class AudioEngine(context: Context) {
             "Could not initialize microphone."
         }
 
-        // Disable optional capture processing when exposed by the device.
-        runCatching { AcousticEchoCanceler.create(recorder.audioSessionId)?.enabled = false }
-        runCatching { NoiseSuppressor.create(recorder.audioSessionId)?.enabled = false }
+        // Reduce speaker-to-microphone echo when another app is playing audio.
+        runCatching { AcousticEchoCanceler.create(recorder.audioSessionId)?.enabled = true }
+        runCatching { NoiseSuppressor.create(recorder.audioSessionId)?.enabled = true }
         runCatching { AutomaticGainControl.create(recorder.audioSessionId)?.enabled = false }
 
         val file = File(recordingsDir, "take-${System.currentTimeMillis()}.wav")
