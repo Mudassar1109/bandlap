@@ -59,11 +59,15 @@ class AudioEngine(context: Context) {
         )
         check(minBytes > 0) { "Microphone format is not supported on this device." }
 
-        val source = if (
-            android.media.AudioManager.getProperty(
-                android.media.AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED
-            ) == "true"
-        ) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val supportsUnprocessed = audioManager.getProperty(
+            android.media.AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED
+        ) == "true"
+        val source = if (supportsUnprocessed) {
+            MediaRecorder.AudioSource.UNPROCESSED
+        } else {
+            MediaRecorder.AudioSource.MIC
+        }
 
         val recorder = AudioRecord(
             source,
