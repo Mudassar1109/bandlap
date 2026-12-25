@@ -88,8 +88,9 @@ private fun BandlapHome() {
     val recording = remember { mutableStateOf(false) }
     val playing = remember { mutableStateOf(false) }
     val status = remember { mutableStateOf("Ready when you are") }
-    val savedTake = remember { mutableStateOf<String?>(null) }
-    val waveform = remember { mutableStateOf<List<Float>>(emptyList()) }
+    val initialTake = remember { engine.lastRecording() }
+    val savedTake = remember { mutableStateOf<String?>(initialTake?.name) }
+    val waveform = remember { mutableStateOf(initialTake?.let { runCatching { WaveformAnalyzer.peaks(it) }.getOrDefault(emptyList()) } ?: emptyList()) }
 
     LaunchedEffect(playing.value) {
         if (playing.value) {
@@ -205,16 +206,30 @@ private fun BandlapHome() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SmallAction("＋", "Add", enabled = false)
-                            SmallAction("■", "Stop", enabled = recording.value, onClick = {
-                                recording.value = false
-                                status.value = "Saving WAV take…"
-                                worker.execute {
-                                    val file = engine.stopRecording()
-                                    savedTake.value = file?.name
-                                    waveform.value = file?.let { WaveformAnalyzer.peaks(it) } ?: emptyList()
-                                    status.value = if (file != null) "WAV saved on device" else "Recording stopped"
+                            SmallAction(
+                                "■",
+                                if (playing.value) "Stop" else "Stop",
+                                enabled = recording.value || playing.value,
+                                onClick = {
+                                    if (playing.value) {
+                                        playing.value = false
+                                        status.value = "Stopping playback…"
+                                        worker.execute {
+                                            engine.stopPlayback()
+                                            status.value = "Playback stopped"
+                                        }
+                                    } else if (recording.value) {
+                                        recording.value = false
+                                        status.value = "Saving WAV take…"
+                                        worker.execute {
+                                            val file = engine.stopRecording()
+                                            savedTake.value = file?.name
+                                            waveform.value = file?.let { WaveformAnalyzer.peaks(it) } ?: emptyList()
+                                            status.value = if (file != null) "WAV saved on device" else "Recording stopped"
+                                        }
+                                    }
                                 }
-                            })
+                            )
                             Button(
                                 onClick = {
                                     if (recording.value) return@Button
