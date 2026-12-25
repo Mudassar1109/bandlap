@@ -34,6 +34,7 @@ fun BandlapEditor(onBack: () -> Unit) {
     val split = remember { mutableFloatStateOf(0.5f) }
     val undo = remember { mutableStateListOf<File>() }
     val redo = remember { mutableStateListOf<File>() }
+    val clipboard = remember { mutableStateOf<File?>(null) }
     val message = remember { mutableStateOf("Import a WAV file or edit your latest recording.") }
     val playing = remember { mutableStateOf(false) }
 
@@ -121,6 +122,39 @@ fun BandlapEditor(onBack: () -> Unit) {
                         apply(out)
                     }.onFailure { message.value = it.message ?: "Trim failed." }
                 }, enabled = current.value != null && end.floatValue - start.floatValue > 0.01f, modifier = Modifier.fillMaxWidth()) { Text("Apply trim") }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, Color(0xFFEAE8F1)), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("Clip actions", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val src = current.value ?: return@OutlinedButton
+                        runCatching {
+                            val clip = File(dir, "clipboard-" + System.currentTimeMillis() + ".wav")
+                            WavEditor.trim(src, clip, (start.floatValue * duration.value).toLong(), (end.floatValue * duration.value).toLong())
+                            clipboard.value = clip
+                            message.value = "Selected audio copied."
+                        }.onFailure { message.value = it.message ?: "Copy failed." }
+                    }, enabled = current.value != null && end.floatValue - start.floatValue > 0.01f, modifier = Modifier.weight(1f)) { Text("Copy range") }
+                    OutlinedButton(onClick = {
+                        val src = current.value ?: return@OutlinedButton
+                        val clip = clipboard.value ?: return@OutlinedButton
+                        runCatching {
+                            val out = File(dir, "paste-" + System.currentTimeMillis() + ".wav")
+                            WavEditor.paste(src, clip, out, (split.floatValue * duration.value).toLong())
+                            apply(out)
+                        }.onFailure { message.value = it.message ?: "Paste failed." }
+                    }, enabled = current.value != null && clipboard.value != null, modifier = Modifier.weight(1f)) { Text("Paste at point") }
+                }
+                OutlinedButton(onClick = {
+                    val src = current.value ?: return@OutlinedButton
+                    runCatching {
+                        val out = File(dir, "duplicate-" + System.currentTimeMillis() + ".wav")
+                        WavEditor.concatenate(src, src, out)
+                        apply(out)
+                    }.onFailure { message.value = it.message ?: "Duplicate failed." }
+                }, enabled = current.value != null, modifier = Modifier.fillMaxWidth()) { Text("Duplicate audio") }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, Color(0xFFEAE8F1)), shape = RoundedCornerShape(20.dp)) {
